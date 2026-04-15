@@ -1,0 +1,273 @@
+package com.github.relativobr.supreme.machine;
+
+import com.github.relativobr.supreme.generic.machine.SimpleItemWithLargeContainerMachine;
+import com.github.relativobr.supreme.machine.recipe.VirtualGardenMachineRecipe;
+import com.github.relativobr.supreme.resource.SupremeComponents;
+import com.github.relativobr.supreme.resource.magical.SupremeAttribute;
+import com.github.relativobr.supreme.resource.magical.SupremeCetrus;
+import com.github.relativobr.supreme.util.SupremeItemStack;
+import io.github.thebusybiscuit.slimefun4.api.items.ItemGroup;
+import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
+import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItemStack;
+import io.github.thebusybiscuit.slimefun4.api.recipes.RecipeType;
+import io.github.thebusybiscuit.slimefun4.core.attributes.MachineTier;
+import io.github.thebusybiscuit.slimefun4.core.attributes.MachineType;
+import io.github.thebusybiscuit.slimefun4.implementation.SlimefunItems;
+import io.github.thebusybiscuit.slimefun4.libraries.dough.inventory.InvUtils;
+import io.github.thebusybiscuit.slimefun4.utils.ChestMenuUtils;
+import io.github.thebusybiscuit.slimefun4.utils.LoreBuilder;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.annotation.Nonnull;
+import javax.annotation.ParametersAreNonnullByDefault;
+import me.mrCookieSlime.CSCoreLibPlugin.Configuration.Config;
+import me.mrCookieSlime.Slimefun.Objects.SlimefunItem.abstractItems.MachineRecipe;
+import me.mrCookieSlime.Slimefun.Objects.handlers.BlockTicker;
+import me.mrCookieSlime.Slimefun.api.BlockStorage;
+import me.mrCookieSlime.Slimefun.api.inventory.BlockMenu;
+import io.github.thebusybiscuit.slimefun4.libraries.commons.lang.Validate;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.springframework.scheduling.annotation.Async;
+
+@Async
+public class VirtualGarden extends SimpleItemWithLargeContainerMachine {
+
+  public static final SlimefunItemStack VIRTUAL_GARDEN_MACHINE = new SupremeItemStack("SUPREME_VIRTUAL_GARDEN_I",
+          Material.STRIPPED_WARPED_HYPHAE, "&bVirtual Garden", "", "&fThis machine allows you to",
+          "&fcultivate some resources.", "", LoreBuilder.machine(MachineTier.ADVANCED, MachineType.MACHINE),
+          LoreBuilder.speed(1), LoreBuilder.powerBuffer(1000), LoreBuilder.powerPerSecond(20), "", "&3Supreme Machine");
+  public static final ItemStack[] RECIPE_VIRTUAL_GARDEN_MACHINE = new ItemStack[]{SupremeComponents.SYNTHETIC_RUBY.item(),
+          new ItemStack(Material.STRIPPED_WARPED_HYPHAE), SupremeComponents.SYNTHETIC_RUBY.item(),
+          SupremeComponents.RUSTLESS_MACHINE.item(), SupremeComponents.PETRIFIER_MACHINE.item(), SupremeComponents.RUSTLESS_MACHINE.item(),
+          SupremeComponents.ADAMANTIUM_PLATE.item(), SlimefunItems.PROGRAMMABLE_ANDROID_2_FARMER.item(),
+          SupremeComponents.ADAMANTIUM_PLATE.item()};
+
+  public static final SlimefunItemStack VIRTUAL_GARDEN_MACHINE_II = new SupremeItemStack("SUPREME_VIRTUAL_GARDEN_II",
+          Material.STRIPPED_WARPED_HYPHAE, "&bVirtual Garden II", "", "&fThis machine allows you to",
+          "&fcultivate some resources.", "", LoreBuilder.machine(MachineTier.END_GAME, MachineType.MACHINE),
+          LoreBuilder.speed(5), LoreBuilder.powerBuffer(5000), LoreBuilder.powerPerSecond(100), "", "&3Supreme Machine");
+  public static final ItemStack[] RECIPE_VIRTUAL_GARDEN_MACHINE_II = new ItemStack[]{
+          SupremeComponents.CONVEYANCE_MACHINE.item(), SupremeCetrus.CETRUS_LUMIUM.item(), SupremeComponents.CONVEYANCE_MACHINE.item(),
+          SupremeComponents.INDUCTOR_MACHINE.item(), VirtualGarden.VIRTUAL_GARDEN_MACHINE.item(), SupremeComponents.INDUCTOR_MACHINE.item(),
+          SupremeComponents.THORNERITE.item(), SupremeCetrus.CETRUS_AQUA.item(), SupremeComponents.THORNERITE.item()};
+
+  public static final SlimefunItemStack VIRTUAL_GARDEN_MACHINE_III = new SupremeItemStack("SUPREME_VIRTUAL_GARDEN_III",
+          Material.STRIPPED_WARPED_HYPHAE, "&bVirtual Garden III", "", "&fThis machine allows you to",
+          "&fcultivate some resources.", "", LoreBuilder.machine(MachineTier.END_GAME, MachineType.MACHINE),
+          LoreBuilder.speed(15), LoreBuilder.powerBuffer(15000), LoreBuilder.powerPerSecond(300), "", "&3Supreme Machine");
+  public static final ItemStack[] RECIPE_VIRTUAL_GARDEN_MACHINE_III = new ItemStack[]{SupremeComponents.THORNERITE.item(),
+          SupremeAttribute.getFortune().item(), SupremeComponents.THORNERITE.item(), SupremeComponents.SUPREME.item(),
+          VirtualGarden.VIRTUAL_GARDEN_MACHINE_II.item(), SupremeComponents.SUPREME.item(), SupremeComponents.CRYSTALLIZER_MACHINE.item(),
+          SupremeCetrus.CETRUS_LUMIUM.item(), SupremeComponents.CRYSTALLIZER_MACHINE.item()};
+
+  // FIX: Merubah static map menjadi instance field (non-static) untuk memperbaiki bug
+  private final Map<Block, MachineRecipe> processing = new HashMap<>();
+  private final Map<Block, Integer> progress = new HashMap<>();
+  private final Set<VirtualGardenMachineRecipe> virtualGardenMachineRecipes = new HashSet();
+
+  // --- OPTIMIZATION START ---
+  private static final String TICK_COUNT_KEY = "supreme_tick_count";
+  // Menjalankan logika mesin setiap 10 tick (0.5 detik) daripada setiap tick
+  private static final int MACHINE_TICK_RATE = 10;
+  // --- OPTIMIZATION END ---
+
+
+  @ParametersAreNonnullByDefault
+  public VirtualGarden(ItemGroup category, SlimefunItemStack item, RecipeType recipeType, ItemStack[] recipe) {
+    super(category, item, recipeType, recipe);
+  }
+
+
+  @Override
+  protected void registerDefaultRecipes() {
+    this.recipes.clear();
+    VirtualGardenMachineRecipe.getAllRecipe()
+            .stream().filter(Objects::nonNull)
+            .forEach(recipe -> {
+              this.addProduce(new VirtualGardenMachineRecipe(recipe));
+            });
+  }
+
+
+  public void addProduce(@Nonnull VirtualGardenMachineRecipe produce) {
+    Validate.notNull(produce, "A produce cannot be null");
+    this.virtualGardenMachineRecipes.add(produce);
+  }
+
+
+  @Nonnull
+  @Override
+  public List<ItemStack> getDisplayRecipes() {
+    List<ItemStack> displayRecipes = new ArrayList();
+    AtomicInteger index = new AtomicInteger(0);
+    VirtualGardenMachineRecipe.getAllRecipe()
+            .stream().filter(Objects::nonNull)
+            .forEach(recipe -> {
+              displayRecipes.add(new SlimefunItemStack("VIRTUAL_GARDEN_DISPLAY_" + index.getAndIncrement(), recipe.getFirstMaterialInput(), (String) null, "&fRequires &bto cultivate").item());
+              displayRecipes.add(new ItemStack(recipe.getFirstMaterialOutput()));
+            });
+    return displayRecipes;
+  }
+
+
+  @Override
+  public void preRegister() {
+    this.addItemHandler(new BlockTicker() {
+      public void tick(Block b, SlimefunItem sf, Config data) {
+        // --- OPTIMIZATION START ---
+        // Logika tick-skipping
+        String counterStr = data.getString(TICK_COUNT_KEY); // Ambil sebagai String
+        int counter = 0;
+        if (counterStr != null) {
+          try {
+            counter = Integer.parseInt(counterStr); // Parse ke int
+          } catch (NumberFormatException e) {
+            counter = 0; // Reset jika bukan angka
+          }
+        }
+
+        if (counter < MACHINE_TICK_RATE) {
+          data.setValue(TICK_COUNT_KEY, String.valueOf(counter + 1)); // Simpan sebagai String
+          return;
+        }
+        // Jika sudah waktunya, reset counter dan jalankan logika mesin
+        data.setValue(TICK_COUNT_KEY, "0"); // Simpan sebagai String
+        VirtualGarden.this.machineTick(b, MACHINE_TICK_RATE); // Panggil logika mesin yang sebenarnya
+        // --- OPTIMIZATION END ---
+      }
+
+      @Override
+      public boolean isSynchronized() {
+        // FIX: Diubah ke false (asynchronous) untuk menghilangkan lag
+        return false;
+      }
+    });
+  }
+
+
+  @Nonnull
+  @Override
+  public String getRecipeSectionLabel(@Nonnull Player p) {
+    return "&7Cultivate:";
+  }
+
+  @Override
+  protected MachineRecipe findNextRecipe(@Nonnull BlockMenu inv) {
+    int[] inputSlots = this.getInputSlots();
+    for (int slot : inputSlots) {
+      for (VirtualGardenMachineRecipe produce : this.virtualGardenMachineRecipes) {
+        ItemStack itemInSlot = inv.getItemInSlot(slot);
+        final ItemStack itemInInput = produce.getInput()[0];
+        // --- OPTIMIZATION START ---
+        // Mengganti InvUtils.fits(inv.toInventory(), ...) dengan inv.fits(...)
+        // inv.toInventory() tidak thread-safe dan tidak diperlukan di sini
+        if (itemInSlot != null && itemInInput != null && itemInSlot.getType() == itemInInput.getType() &&
+                inv.fits(produce.getOutput()[0], this.getOutputSlots())) {
+          // --- OPTIMIZATION END ---
+          return produce;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Mengganti nama metode tick(b) menjadi machineTick(b, tickRate)
+  // Metode tick(b) asli dari AContainer tidak akan dipanggil karena kita override preRegister
+  protected void machineTick(Block b, int tickRate) {
+    BlockMenu inv = BlockStorage.getInventory(b);
+    if (inv == null) {
+      return;
+    }
+
+    if (isProcessing(b)) {
+
+      var recipeOutput = processing.get(b).getOutput();
+      if (notHasSpaceOutput(inv, recipeOutput)) {
+        updateStatusOutputFull(inv);
+        return;
+      }
+
+      // --- OPTIMIZATION START ---
+      // Hitung total energi yang dibutuhkan untuk tick yang dilewati
+      int energyNeeded = getEnergyConsumption() * tickRate;
+      if (getCharge(b.getLocation()) < energyNeeded) {
+        updateStatusConnectEnergy(inv, recipeOutput[0]);
+        return;
+      }
+
+      // Gunakan removeCharge untuk mengurangi total energi yang dibutuhkan
+      removeCharge(b.getLocation(), energyNeeded);
+      // --- OPTIMIZATION END ---
+
+      int timeleft = progress.get(b);
+      if (timeleft > 0) {
+        ChestMenuUtils.updateProgressbar(inv, getStatusSlot(), timeleft, processing.get(b).getTicks(), getProgressBar());
+
+        // --- OPTIMIZATION START ---
+        // Kurangi progress berdasarkan kecepatan DAN tick rate
+        int time = timeleft - (getSpeed() * tickRate);
+        // --- OPTIMIZATION END ---
+
+        if (time < 0) {
+          time = 0;
+        }
+        progress.put(b, time);
+      } else {
+        for (ItemStack output : recipeOutput) {
+          if(output != null){
+            ItemStack clone = output.clone();
+            clone.setAmount(1);
+            inv.pushItem(clone, getOutputSlots());
+          }
+        }
+        progress.remove(b);
+        processing.remove(b);
+        updateStatusReset(inv);
+      }
+    } else {
+      MachineRecipe next = findNextRecipe(inv);
+      if (next != null) {
+        processing.put(b, next);
+        progress.put(b, next.getTicks());
+      } else {
+        updateStatusReset(inv);
+      }
+    }
+  }
+
+  // Kita perlu override tick(b) agar tidak memanggil implementasi dari GenericMachine,
+  // karena BlockTicker kita sekarang memanggil machineTick(b, tickRate)
+  @Override
+  protected void tick(Block b) {
+    // Kosongkan. Logika dipindahkan ke machineTick(b, tickRate)
+  }
+
+  @Nonnull
+  @Override
+  public String getMachineIdentifier() {
+    return "VIRTUAL_GARDEN";
+  }
+
+  @Override
+  public ItemStack getProgressBar() {
+    return new ItemStack(Material.IRON_HOE);
+  }
+
+  public MachineRecipe getProcessing(Block b) {
+    return processing.get(b);
+  }
+
+  public boolean isProcessing(Block b) {
+    return getProcessing(b) != null;
+  }
+
+}

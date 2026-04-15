@@ -1,0 +1,1 @@
+Maintained Supreme fork by Allync for Paper and Folia 1.21.11, delivering modern compatibility, production-focused fixes, and a stable Slimefun addon build for current Minecraft servers.
